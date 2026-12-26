@@ -13,13 +13,15 @@
 // steepness    'mellow' | 'medium' | 'steep' (used by the board hint). Our judgement.
 // level        'beginner' | 'intermediate' | 'advanced', used by the board hint
 // shape        'open' | 'cove'               (only affects the map drawing)
+// reef         true when a point breaks over reef ('reef' spots do not need it)
 // catchesWrap  true for points and reefs on a headland, where the seabed curves
 //              round to meet the swell, so an angled swell loses less height
 // unverified   true when we could not confirm it as a surf spot: tagged in the
 //              app and sorted after the confirmed ones
 
-// The person in the side view.
-export const RIDER = { heightM: 1.75 };
+// The surfer: height for the side view, level for the rental picks
+// ('beginner' | 'intermediate' | 'advanced').
+export const RIDER = { heightM: 1.75, level: 'intermediate' };
 
 // Boards the hint can judge; each region names the one ridden there.
 // Surf heights in metres. `type` sets how the board copes with steep waves
@@ -46,6 +48,8 @@ export const BOARDS = {
   },
 };
 
+// rents: true where the board is rented, so the app leads with a rental pick.
+// Where it is false, the region's own `board` leads and the rental is a footnote.
 // Tabs appear in this order. The first one opens until another has been picked.
 export const REGIONS = [
   {
@@ -55,6 +59,7 @@ export const REGIONS = [
     // One point for all five beaches, so they are compared on the same swell.
     marine: { lat: -33.9, lon: 151.35 },
     board: 'hypto64',
+    rents: false,
   },
   {
     id: 'baler',
@@ -63,6 +68,7 @@ export const REGIONS = [
     // Offshore wave point. The model cell closest to shore is land-masked.
     marine: { lat: 15.76, lon: 121.65 },
     board: 'midlength71',
+    rents: true,
   },
   {
     id: 'launion',
@@ -70,6 +76,7 @@ export const REGIONS = [
     timezone: 'Asia/Manila',
     marine: { lat: 16.66, lon: 120.2 },
     board: 'midlength71',
+    rents: true,
   },
 ];
 
@@ -302,6 +309,7 @@ export const SPOTS = [
     tide: [0.4, 1],
     tideCare: 0.6,
     shape: 'open',
+    reef: true,
     catchesWrap: true,
     notes: 'Right-hander over reef just north of Urbiztondo, advanced. Best October to March on north swell. Shallow at low tide, submerged rocks, crowded.',
   },
@@ -320,6 +328,7 @@ export const SPOTS = [
     tide: [0.4, 1],
     tideCare: 0.5,
     shape: 'open',
+    reef: true,
     catchesWrap: true,
     notes: 'Long right-hand point in San Fernando, south of Urbiztondo, advanced. Needs a bigger north swell. Sharp reef, and guides warn about water quality.',
   },

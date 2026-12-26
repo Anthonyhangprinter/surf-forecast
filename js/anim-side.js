@@ -78,7 +78,6 @@ export function createSideView(canvas, spot) {
   let phase = 0; // waves gone past since the start
   let clock = 0;
   const reef = spot.breakType === 'reef';
-  const boardM = boardFor(spot).lengthM;
 
   // Water depth below mean tide in metres at u (0..1); negative is dry land.
   const depthAt = (u, deep) => {
@@ -96,6 +95,7 @@ export function createSideView(canvas, spot) {
       ? Object.fromEntries(Object.entries(target).map(([k, v]) => [k, lerp(cur[k], v, ease)]))
       : { ...target };
     const s = cur;
+    const { boardM } = s;
     const H = s.surf;
     const deep = Math.max(1.8, H * 1.35);
     const scale = h / (deep + 0.3 + Math.max(2.75, H * 1.2 + 1.2)); // pixels per metre
@@ -343,8 +343,10 @@ export function createSideView(canvas, spot) {
 
   const loop = startLoop(canvas, frame);
   return {
-    set(hour, tideMid) {
+    /** `boardM` is the board to draw, in metres; the region's own board if left out. */
+    set(hour, tideMid, boardM = boardFor(spot).lengthM) {
       target = {
+        boardM,
         surf: Math.max(0.05, hour.surf ?? 0.05),
         period: Math.max(4, hour.raw.wavePeriod ?? 8),
         on: hour.wind.on,

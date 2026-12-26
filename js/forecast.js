@@ -1,7 +1,7 @@
 // Forecast method. Pure functions only: no DOM, no fetch, no clock.
 // Runs unchanged in the browser and in Node (see test/forecast.test.mjs).
 
-import { boardFor } from './spots.js';
+import { RIDER, boardFor } from './spots.js';
 
 export const WAVE_MODELS = ['best_match', 'ecmwf_wam025', 'ncep_gfswave025'];
 export const WIND_MODELS = ['best_match', 'ecmwf_ifs025', 'gfs_seamless'];
@@ -218,6 +218,98 @@ export function boardHint(spot, h, tideFrac, board = boardFor(spot)) {
   return { fit: 'yes', text: `Good size for the ${board.label}.` };
 }
 
+// ---------- what to rent ----------
+
+/** What beach rental racks stock, longest first, plus the two "do not rent" answers. */
+export const RENTALS = {
+  softLongboard: { label: "9' soft-top longboard", short: "9' soft top", lengthM: 2.74 },
+  longboard: { label: "9' longboard", short: "9' longboard", lengthM: 2.74 },
+  funboard: { label: "7'6-8' funboard", short: 'funboard', lengthM: 2.36 },
+  midlength: { label: "7'-7'6 mid-length", short: 'mid-length', lengthM: 2.21 },
+  fish: { label: "6'-6'6 fish or hybrid", short: 'fish or hybrid', lengthM: 1.91 },
+  shortboard: { label: 'shortboard', short: 'shortboard', lengthM: 1.83 },
+  none: { label: 'Not worth renting', short: 'Not worth renting' },
+  out: { label: 'Sit this one out', short: 'Sit it out' },
+};
+
+const LADDER = ['longboard', 'funboard', 'midlength', 'fish', 'shortboard']; // easy to hard
+const LEVELS = ['beginner', 'intermediate', 'advanced'];
+
+/** The rules, all in one place. Heights are surf height at the beach in metres. */
+export const RENTAL_RULES = {
+  tooSmall: 0.35, // below this nothing on the rack will catch waves
+  blownOut: 0.3, // wind score below which it is not worth paying for a board
+  reefTideMiss: 0.1, // tide this far below the preferred band leaves a reef too shallow
+  maxSurf: { beginner: 1, intermediate: 2.3, advanced: 4 }, // biggest surf for each level
+  harderSpot: 0.5, // that limit is halved at a spot one level above the rider
+  // First guess by size: [up to, step on the ladder, reason].
+  size: [
+    [0.65, 0, 'knee-high waves need length to catch'],
+    [1.1, 1, 'waist-high waves suit some extra foam'],
+    [1.75, 2, 'chest to head high has the push for a mid-size board'],
+    [Infinity, 3, 'waves this big need a shorter, quicker board'],
+  ],
+  // Then shifts along the ladder: minus is longer and easier, plus is shorter.
+  // Added up and rounded, so one weak reason alone changes nothing.
+  shifts: [
+    { by: -0.25, why: 'a mellow wave favours length', when: (c) => c.spot.steepness === 'mellow' },
+    { by: 1, why: 'a steep wave favours a shorter board', when: (c) => c.spot.steepness === 'steep' },
+    { by: -0.5, why: 'the short period gives little push', when: (c) => c.period < 7 },
+    { by: 0.5, why: 'the long period gives extra push', when: (c) => c.period >= 12 },
+    { by: -0.75, why: 'the bumpy surface favours more foam', when: (c) => c.wind.score != null && c.wind.score < 0.7 && c.wind.cls !== 'offshore' },
+    { by: -1, why: 'more foam is easier for a beginner', when: (c) => c.rider.level === 'beginner' },
+    { by: 1, why: 'an advanced surfer can go shorter', when: (c) => c.rider.level === 'advanced' },
+  ],
+  reefFrom: 0.9, // over reef from this height, nothing longer than a mid-length
+};
+
+/**
+ * Which kind of rental board suits one hour. `hour` needs surf, wind and raw.
+ * Returns { key, pick, alt, why, rules }: `alt` is one step easier or null,
+ * `why` is the short reason and `rules` lists everything that fired. Null when there is no wave data.
+ */
+export function rentalPick(spot, hour, rider = RIDER) {
+  const R = RENTAL_RULES;
+  const { surf, wind, raw } = hour;
+  if (!isNum(surf)) return null;
+  const stop = (key, why) => ({ key, pick: RENTALS[key], alt: null, why, rules: [why] });
+  const reef = spot.breakType === 'reef' || Boolean(spot.reef);
+
+  // Reasons not to rent, checked first and in this order.
+  if (surf < R.tooSmall) return stop('none', 'too small for any board');
+  if (reef && isNum(raw.tideFrac) && raw.tideFrac < spot.tide[0] - R.reefTideMiss) return stop('out', 'the tide is too low over the reef');
+  const above = LEVELS.indexOf(spot.level) - LEVELS.indexOf(rider.level);
+  if (above > 1) return stop('out', `this is an ${spot.level} spot`);
+  if (surf > R.maxSurf[rider.level] * (above === 1 ? R.harderSpot : 1)) {
+    return stop('out', above === 1 ? `too big for your level at an ${spot.level} ${reef ? 'reef' : 'spot'}` : 'too big for your level');
+  }
+  if (wind.score != null && wind.score < R.blownOut) return stop('none', wind.cls === 'offshore' ? 'the wind is too strong' : 'blown out by the wind');
+
+  const context = { spot, rider, wind, period: raw.wavePeriod ?? 9 };
+  const [, start, sizeWhy] = R.size.find(([upTo]) => surf < upTo);
+  const fired = R.shifts.filter((s) => s.when(context));
+  const longest = reef && surf >= R.reefFrom ? 2 : 0;
+  const shortest = rider.level === 'advanced' ? 4 : 3; // shortboards only for advanced surfers
+  const limit = (step) => clamp(step, longest, shortest);
+  const sum = start + fired.reduce((t, s) => t + s.by, 0);
+  const step = limit(Math.round(sum));
+  // Soft tops for beginners, but never over reef. Others get the hard longboard.
+  const keyAt = (i) => (i === 0 && rider.level === 'beginner' && !reef ? 'softLongboard' : LADDER[i]);
+  const key = keyAt(step);
+  const easier = step > longest ? keyAt(step - 1) : key === 'longboard' && !reef ? 'softLongboard' : null;
+
+  const notes = [];
+  if (longest && Math.round(sum) < longest) notes.push('long boards are hard to handle over reef');
+  if (isNum(raw.tideFrac) && (raw.tideFrac < spot.tide[0] || raw.tideFrac > spot.tide[1])) {
+    notes.push(`the tide is a bit ${raw.tideFrac < spot.tide[0] ? 'low' : 'high'} for this spot`);
+  }
+  if (above === 1) notes.push(`this spot is rated ${spot.level}, so ask a local first`);
+  // The short reason names only the shifts that changed the answer; `rules` keeps them all.
+  const decisive = fired.filter((s) => limit(Math.round(sum - s.by)) !== step);
+  const say = (shifts) => [sizeWhy, ...shifts.map((s) => s.why), ...notes];
+  return { key, pick: RENTALS[key], alt: easier && RENTALS[easier], why: say(decisive).join(', '), rules: say(fired) };
+}
+
 /**
  * One beach, one hour. `raw` holds consensus inputs:
  * waveHeight, waveMin, waveMax, wavePeriod, waveDir, defaultWaveHeight,
@@ -228,7 +320,7 @@ export function rateHour(spot, raw) {
   const pf = periodFactor(raw.wavePeriod);
   const tide = tideFit(spot, raw.tideFrac);
   const out = { wind, periodFactor: pf, tideScore: tide, surf: null, score: null, stars: null };
-  if (!isNum(raw.waveHeight)) return { ...out, surface: surfaceWord(wind), body: bodyScale(null), board: boardHint(spot, null, raw.tideFrac) };
+  if (!isNum(raw.waveHeight)) return { ...out, surface: surfaceWord(wind), body: bodyScale(null), board: boardHint(spot, null, raw.tideFrac), rental: null };
 
   // Only the default model splits swell from wind waves reliably, so its split
   // is scaled to the all-model average total height.
@@ -278,6 +370,7 @@ export function rateHour(spot, raw) {
     surface: surfaceWord(wind),
     body: bodyScale(surf),
     board: boardHint(spot, surf, raw.tideFrac),
+    rental: rentalPick(spot, { surf, wind, raw }),
   };
 }
 
@@ -406,10 +499,11 @@ function summariseDay(date, hs) {
   return { date, hours: hs, dawn: slice(WINDOWS.dawn), arvo: slice(WINDOWS.arvo), best: bestWindow(hs) };
 }
 
-/** Best 3-hour daylight block, stretched over neighbours that are nearly as good. */
+/** Best 3-hour daylight block, stretched over neighbours that are nearly as good. `peakIndex` is its best hour. */
 export function bestWindow(hs) {
   const day = hs.filter((h) => h.daylight && h.score != null);
-  if (day.length < 3) return summariseBlock(day);
+  const peakOf = (block) => block.reduce((x, h) => (h.score > x.score ? h : x)).i;
+  if (day.length < 3) return day.length ? { ...summariseBlock(day), peakIndex: peakOf(day) } : null;
   let at = 0;
   let top = -1;
   for (let i = 0; i + 3 <= day.length; i++) {
@@ -423,7 +517,7 @@ export function bestWindow(hs) {
   while (b < day.length && day[b].score >= floor) b++;
   // Rated on the core three hours, so stretching never lowers the stars.
   const core = summariseBlock(day.slice(at, at + 3));
-  return { ...summariseBlock(day.slice(a, b)), score: core.score, stars: core.stars };
+  return { ...summariseBlock(day.slice(a, b)), score: core.score, stars: core.stars, peakIndex: peakOf(day.slice(at, at + 3)) };
 }
 
 /** Index of the hour containing `nowMs`, or -1 when the data does not cover it. */

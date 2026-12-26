@@ -4,7 +4,7 @@
 //                                      23 Dec 2026 to be within two days)
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { windConsensus, windSplit, windQuality, boardHint, buildForecast, rateHour, verdict, compass, meanDirection, exposure, summariseBlock, bestWindow } from '../js/forecast.js';
+import { RENTALS, rentalPick, windConsensus, windSplit, windQuality, boardHint, buildForecast, rateHour, verdict, compass, meanDirection, exposure, summariseBlock, bestWindow } from '../js/forecast.js';
 import { marineUrl, weatherUrl, windPoint } from '../js/api.js';
 import { REGIONS, spotById, regionById, spotsIn, activeRegions, boardFor } from '../js/spots.js';
 
@@ -113,6 +113,57 @@ for (const h of [2.3, 3]) assert.match(boardHint(bondi, h, 0.5).text, /lot of wa
 assert.match(boardHint(spot, 2, 0.5).text, /^Big for the 7'1\. A shorter board/);
 for (let h = 0; h < 4; h += 0.1) assert.doesNotMatch(boardHint(bondi, h, 0.5).text, /shorter board|7'1/);
 
+// ---------- rental picks ----------
+for (const h of [6, 7, 8]) assert.equal(at(h).rental.key, 'midlength', `Sabang dawn ${h}:00 is a mid-length morning`);
+assert.match(at(6).rental.alt.label, /funboard/);
+const cond = (surf, over = {}) => ({
+  surf,
+  wind: windQuality(over.spot ?? spot, over.kn ?? 3, over.from ?? 240, null),
+  raw: { wavePeriod: over.period ?? 9, tideFrac: over.tide ?? 0.7 },
+});
+const rent = (id, surf, over = {}, level = 'intermediate') => {
+  const s = spotById(id);
+  return rentalPick(s, cond(surf, { ...over, spot: s }), { level });
+};
+const show = (title, r) => console.log(`${title.padEnd(38)} ${r.pick.label}${r.alt ? ` (or ${r.alt.label})` : ''}: ${r.why}`);
+console.log('\nRental picks');
+const rentals = {
+  'Sabang knee high, clean': [rent('sabang', 0.5), 'longboard'],
+  'Sabang knee high, beginner': [rent('sabang', 0.5, {}, 'beginner'), 'softLongboard'],
+  'Sabang flat': [rent('sabang', 0.2), 'none'],
+  'Sabang 1.3 m, 9 kn onshore': [rent('sabang', 1.3, { kn: 9, from: 57 }), 'funboard'],
+  'Sabang 1.3 m, 18 kn onshore': [rent('sabang', 1.3, { kn: 18, from: 57 }), 'none'],
+  'Urbiztondo 2.1 m, beginner': [rent('urbiztondo', 2.1, { from: 90 }, 'beginner'), 'out'],
+  'Urbiztondo 2.1 m, intermediate': [rent('urbiztondo', 2.1, { from: 90 }), 'fish'],
+  'Urbiztondo 2.1 m, advanced': [rent('urbiztondo', 2.1, { from: 90 }, 'advanced'), 'shortboard'],
+  'Urbiztondo 2.6 m, intermediate': [rent('urbiztondo', 2.6, { from: 90 }), 'out'],
+  'Cemento 1 m, low tide': [rent('cemento', 1, { tide: 0.1, from: 170 }), 'out'],
+  'Cemento 1 m, high tide': [rent('cemento', 1, { from: 170 }), 'midlength'],
+  'Cemento 1.8 m, high tide': [rent('cemento', 1.8, { from: 170 }), 'out'],
+  'Cemento 1.8 m, advanced': [rent('cemento', 1.8, { from: 170 }, 'advanced'), 'shortboard'],
+  'Cemento 1 m, beginner': [rent('cemento', 1, { from: 170 }, 'beginner'), 'out'],
+};
+for (const [title, [r, want]] of Object.entries(rentals)) { show(title, r); assert.equal(r.key, want, title); }
+assert.match(rentals['Cemento 1 m, low tide'][0].why, /reef/);
+assert.doesNotMatch(rentals['Urbiztondo 2.1 m, intermediate'][0].why, /favours length/);
+assert.match(rentals['Urbiztondo 2.1 m, intermediate'][0].rules.join(), /favours length/);
+assert.match(rentals['Sabang 1.3 m, 9 kn onshore'][0].why, /more foam/);
+assert.equal(rentals['Sabang knee high, clean'][0].alt, RENTALS.softLongboard);
+assert.equal(rentalPick(spot, { ...cond(1.3), surf: null }), null);
+assert.equal(rentalPick(spot, { ...cond(1.3), wind: windQuality(spot, null, null, null) }).key, 'midlength', 'no wind data still gives a pick');
+// Over reef: never a soft top, and nothing long once it has size. Beginners never get a shortboard or fish.
+for (const s of activeRegions().flatMap((r) => spotsIn(r.id))) for (const level of ['beginner', 'intermediate', 'advanced']) for (let h = 0; h < 4; h += 0.1) {
+  const r = rentalPick(s, cond(h, { spot: s, tide: 0.6, from: (s.facingDeg + 180) % 360 }), { level });
+  const names = [r.key, Object.keys(RENTALS).find((k) => RENTALS[k] === r.alt)];
+  if (s.reef || s.breakType === 'reef') {
+    assert.ok(!names.includes('softLongboard'));
+    if (h >= 0.9) assert.ok(!names.includes('longboard') && !names.includes('funboard'), `${s.id} ${h}`);
+  }
+  if (level !== 'advanced') assert.ok(!names.includes('shortboard'));
+  assert.doesNotMatch(r.why, /undefined|null/);
+}
+for (const d of fc.days) if (d.best) assert.ok(fc.hours[d.best.peakIndex].date === d.date);
+
 // Hours with no wind: a height, no stars, and no odd wording.
 const calm = structuredClone(data.weather);
 for (const k in calm.hourly) if (k.startsWith('wind')) calm.hourly[k] = calm.hourly[k].map((v, i) => (i >= 56 ? null : v));
@@ -202,12 +253,12 @@ async function liveTable(region) {
     for (const date of [dates[at0], dates[at0 + 1]]) {
       const h = live.hours.find((x) => x.date === date && x.daylight);
       const r = h.raw;
-      console.log(`${b.id.padEnd(10)} ${h.time.slice(5)}  offshore ${f(r.waveHeight)} (${f(r.waveMin)}-${f(r.waveMax)}) ${f(r.wavePeriod)} s, ${f(r.swellHeight)}@${f(r.swellDir, 0)} + ${f(r.swell2Height)}@${f(r.swell2Dir, 0)} + wind ${f(r.windSeaHeight)}@${f(r.windSeaDir, 0)}  surf ${f(h.surf)}  wind ${f(r.windSpeed)} kn ${compass(r.windDir)}  ${h.stars}  ${verdict(live, h.i)}`);
+      console.log(`${b.id.padEnd(10)} ${h.time.slice(5)}  offshore ${f(r.waveHeight)} (${f(r.waveMin)}-${f(r.waveMax)}) ${f(r.wavePeriod)} s, ${f(r.swellHeight)}@${f(r.swellDir, 0)} + ${f(r.swell2Height)}@${f(r.swell2Dir, 0)} + wind ${f(r.windSeaHeight)}@${f(r.windSeaDir, 0)}  surf ${f(h.surf)}  wind ${f(r.windSpeed)} kn ${compass(r.windDir)}  ${h.stars}  ${verdict(live, h.i)} [${h.rental.pick.label}: ${h.rental.why}]`);
       assert.ok(h.surf <= r.waveHeight * 1.31);
       assert.equal(Object.keys(h.models.waveHeight).length, 3);
     }
   }
 }
-if (process.argv.includes('--live')) for (const r of REGIONS.filter((x) => x.id !== 'baler')) await liveTable(r);
+if (process.argv.includes('--live')) for (const r of REGIONS) await liveTable(r);
 
 console.log('\nAll checks passed');

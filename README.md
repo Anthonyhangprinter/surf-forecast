@@ -60,27 +60,64 @@ Add an entry to `SPOTS` in `js/spots.js`:
 | `level` | `beginner`, `intermediate` or `advanced`, for the board hint |
 | `tide`, `tideCare` | Preferred part of the tide range (0 low, 1 high), and how much a wrong tide hurts (0 to 1) |
 | `shape` | `open` or `cove`, for the map drawing |
+| `reef` | Optional, for a point that breaks over reef |
 | `catchesWrap` | Optional, for a point or reef on a headland that picks up swell from the side |
 | `marine` | Optional wave point, if the region's point does not suit |
 | `unverified` | Optional. Tags the beach and sorts it last |
 
 ## Change the board
 
-Each region names its board with `board`, an id in `BOARDS` in `js/spots.js`. Sydney uses the 6'4 Hypto Krypto soft top, Baler and La Union the 7'1 mid-length. The board drives the hint, the side view and its caption, not the stars.
+Each region names its board with `board`, an id in `BOARDS` in `js/spots.js`. Sydney uses the 6'4 Hypto Krypto soft top, Baler and La Union the 7'1 mid-length. The board drives the hint, the side view and its caption, not the stars. Where `rents` is true, the rental pick takes over all three.
 
 A board has a `label`, a `short` name, its `lengthM`, the surf heights it suits (`goodFrom`, `goodTo`, `tooBig`), an optional `softTop`, and a `type`:
 
 - `midlength`: steep spots get a warning above 1.2 m.
 - `hybrid-short`: copes with steeper waves, so the warning starts at 1.8 m.
 
-`RIDER` holds the height of the person in the side view.
+`RIDER` holds the surfer's height (for the side view) and `level`, which shifts the rental picks.
+
+## Rental picks
+
+`rentalPick` in `js/forecast.js` suggests what to rent for each hour. The rules are in `RENTAL_RULES`. First come the reasons not to rent, in this order:
+
+| Check | Answer |
+| --- | --- |
+| Surf under 0.35 m | Not worth renting |
+| Reef with the tide more than 10% of its range below the preferred band | Sit this one out |
+| Surf above the level's limit: beginner 1 m, intermediate 2.3 m, advanced 4 m. Halved at a spot one level up. Spots two levels up are always out | Sit this one out |
+| Wind score under 30% | Not worth renting |
+
+Then the surf height gives a starting board:
+
+| Surf | Board |
+| --- | --- |
+| Under 0.65 m | 9' longboard (soft top for beginners) |
+| 0.65-1.1 m | 7'6-8' funboard |
+| 1.1-1.75 m | 7'-7'6 mid-length |
+| Over 1.75 m | 6'-6'6 fish or hybrid |
+
+These move it along that list, are added up, and rounded to the nearest board:
+
+| Reason | Steps |
+| --- | --- |
+| Mellow wave | 0.25 longer |
+| Steep wave | 1 shorter |
+| Period under 7 s | 0.5 longer |
+| Period 12 s or more | 0.5 shorter |
+| Bumpy with wind that is not offshore | 0.75 longer |
+| Beginner | 1 longer |
+| Advanced surfer | 1 shorter (only then can it be a shortboard) |
+
+Over reef from 0.9 m, nothing longer than a mid-length is suggested, and soft tops never are. The second suggestion is one step easier.
+
+The region flag `rents` decides what leads. With `rents: true` (Baler, La Union) the rental pick is the board line, is drawn in the side view and appears on the cards. With `rents: false` (Sydney) the region's own board leads and the rental is a small second line.
 
 ## Add a region
 
 Sydney and La Union were added this way:
 
 1. **Pick a wave point** 5 to 10 km offshore. Ask the marine API for `wave_height` there with `models=best_match,ecmwf_wam025,ncep_gfswave025` and check that all three return numbers. Points close to shore are often empty.
-2. **Add the region** to `REGIONS` in `js/spots.js`: `id`, `name`, `timezone` (an IANA name such as `Australia/Sydney`), `marine` and `board`. Tabs follow the order of this list, and the first is the default. A tab appears once the region has a beach. All times are shown in this time zone, whatever the phone is set to.
+2. **Add the region** to `REGIONS` in `js/spots.js`: `id`, `name`, `timezone` (an IANA name such as `Australia/Sydney`), `marine`, `board` and `rents`. Tabs follow the order of this list, and the first is the default. A tab appears once the region has a beach. All times are shown in this time zone, whatever the phone is set to.
 3. **Add the beaches** to `SPOTS`. Measure `facingDeg` square to the sand on a map. For `swellWindow`, take the directions with a clear line from the beach past the headlands.
 4. **Check it**: add a case to the tests, and compare a day against a local report.
 

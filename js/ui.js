@@ -177,6 +177,7 @@ function renderHome(region) {
 
 function card({ spot, fc, h, day }) {
   const { best } = day;
+  const rent = regionById(spot.region).rents ? `<span>${rentShort(h.rental)}</span>` : '';
   const bars = day.hours.filter((x) => x.daylight).map((x) =>
     `<i class="l${level(x.stars)}${x === h ? ' here' : ''}" style="height:${8 + (x.score ?? 0) * 5.5}px"></i>`).join('');
   return `<li><a class="card" href="#${spot.id}">
@@ -184,7 +185,7 @@ function card({ spot, fc, h, day }) {
     ${tag(spot)}
     <div class="card-main">
       <p class="height">${n1(h.surf)}<small> m</small></p>
-      <p class="facts"><span>${feet(h.surf)}, ${h.body}</span><span>${h.wind.cls === 'unknown' ? 'No wind data' : `${windText(h)}, ${h.wind.cls}`}</span></p>
+      <p class="facts"><span>${feet(h.surf)}, ${h.body}</span><span>${h.wind.cls === 'unknown' ? 'No wind data' : `${windText(h)}, ${h.wind.cls}`}</span>${rent}</p>
     </div>
     <p class="verdict">${verdict(fc, h.i)}</p>
     <div class="bars" aria-hidden="true">${bars}</div>
@@ -217,7 +218,7 @@ function renderSpot(spot, region) {
       <figure><canvas id="side" role="img" aria-label="Side view of the waves at the chosen hour"></canvas><figcaption id="side-cap"></figcaption></figure>
       <figure><canvas id="map" role="img" aria-label="Map of swell and wind at the chosen hour"></canvas><figcaption id="map-cap"></figcaption></figure>
     </div>
-    <section><h2>Next 7 days</h2><div class="days" id="days">${days.map(dayRow).join('')}</div></section>
+    <section><h2>Next 7 days</h2><div class="days" id="days">${days.map((d) => dayRow(d, fc, region)).join('')}</div></section>
     <section><h2>Tide <span id="tide-day"></span></h2><div id="tide"></div></section>
     <section><h2>Hour by hour <span id="table-day"></span></h2><div id="hourly"></div></section>
     <details id="calc"${state.calcOpen ? ' open' : ''}><summary>How this is calculated</summary><div id="calc-body"></div></details>
@@ -251,16 +252,18 @@ function renderSpot(spot, region) {
     slider.value = day.hours.indexOf(h);
     slider.setAttribute('aria-valuetext', `${hourLabel(h.hour)}, ${h.stars ?? 'no'} stars, ${verdict(fc, h.i)}`);
     $('scrub-out').innerHTML = `<b>${dayName(h.date)} ${hourLabel(h.hour)}</b> ${badge(h.stars)} ${metres(h.surf)}, ${windSide(h)}`;
-    $('now').innerHTML = nowPanel(fc, h, h.i === nowIndex);
+    $('now').innerHTML = nowPanel(fc, h, h.i === nowIndex, region);
     const swellDir = h.mainDir ?? h.raw.waveDir;
+    // Where boards are rented, the surfer rides the pick.
+    const drawn = region.rents && canRent(h.rental) ? h.rental.pick : null;
     $('side-cap').textContent = isNum(h.surf)
-      ? `${metres(h.surf)} waves, one every ${n0(h.raw.wavePeriod)} seconds, shown at double speed. The person is ${RIDER.heightM} m and the board is a ${boardFor(spot).short}.`
+      ? `${metres(h.surf)} waves, one every ${n0(h.raw.wavePeriod)} seconds, shown at double speed. The person is ${RIDER.heightM} m and the board is a ${drawn ? drawn.label : boardFor(spot).short}.`
       : 'No wave data for this hour.';
     $('map-cap').textContent = `Swell lines come from ${compass(swellDir)} (${n0(swellDir)}°). ${h.wind.cls === 'unknown' ? 'There is no wind data for this hour.' : `The pink arrow is the wind, from ${compass(h.raw.windDir)} at ${n0(h.raw.windSpeed)} kn.`} The pink fan shows swell directions that reach the beach directly.`;
     $('tide').innerHTML = tideChart(fc, day, h);
     for (const r of $('hourly').querySelectorAll('tr[data-i]')) r.classList.toggle('sel', Number(r.dataset.i) === h.i);
     $('calc-body').innerHTML = calcPanel(spot, region, h);
-    side.set(h, tideMid);
+    side.set(h, tideMid, drawn?.lengthM);
     map.set(h);
   };
 
@@ -271,7 +274,7 @@ function renderSpot(spot, region) {
     const b = e.target.closest('button');
     if (!b) return;
     const day = fc.days.find((d) => d.date === b.dataset.date);
-    show(day.best ? fc.hours[day.best.startIndex] : day.hours[Math.min(8, day.hours.length - 1)]);
+    show(day.best ? fc.hours[day.best.peakIndex] : day.hours[Math.min(8, day.hours.length - 1)]);
   });
   $('hourly').addEventListener('click', (e) => {
     const r = e.target.closest('tr[data-i]');
@@ -281,7 +284,23 @@ function renderSpot(spot, region) {
   state.cleanup = () => { side.stop(); map.stop(); };
 }
 
-function nowPanel(fc, h, isNow) {
+const canRent = (rental) => Boolean(rental?.pick.lengthM);
+const rentShort = (rental) => (rental ? `${canRent(rental) ? 'Rent: ' : ''}${rental.pick.short}` : '');
+const sentence = (s) => `${s[0].toUpperCase()}${s.slice(1)}.`;
+
+/** One board line leads: the rental pick where boards are rented, the own board elsewhere. */
+function boardLines(h, region) {
+  const r = h.rental;
+  if (!region.rents || !r) {
+    const second = r ? `<p class="sub rent-why">${canRent(r) ? `If renting: ${r.pick.label}` : `Renting: ${r.pick.label.toLowerCase()}, ${r.why}`}.</p>` : '';
+    return `<p class="board b-${h.board.fit}">${h.board.text}</p>${second}`;
+  }
+  const fit = canRent(r) ? 'yes' : r.key === 'out' ? 'no' : 'maybe';
+  return `<p class="board b-${fit}">${canRent(r) ? `Rent: <b>${r.pick.label}</b>` : `<b>${r.pick.label}</b>`}</p>
+    <p class="sub rent-why">${sentence(r.why)}${r.alt ? ` Or a ${r.alt.label} if you want more waves.` : ''}</p>`;
+}
+
+function nowPanel(fc, h, isNow, region) {
   const r = h.raw;
   const count = Object.keys(h.models.waveHeight).length;
   return `
@@ -289,7 +308,7 @@ function nowPanel(fc, h, isNow) {
     <div class="now-main"><p class="height xl">${n1(h.surf)}<small> m</small></p>
       <div>${stars(h.stars)}<p class="body">${feet(h.surf)}, ${h.body}</p></div></div>
     <p class="lead">${verdict(fc, h.i)}</p>
-    <p class="board b-${h.board.fit}">${h.board.text}</p>
+    ${boardLines(h, region)}
     <dl class="facts-row">
       <div><dt>Wind</dt><dd>${windText(h)}</dd><dd class="sub">${h.wind.cls === 'unknown' ? 'no data' : `${h.wind.cls}, gusts ${n0(r.windGust)}`}</dd></div>
       <div><dt>Period</dt><dd>${n0(r.wavePeriod)} s</dd><dd class="sub">from ${compass(h.mainDir ?? r.waveDir)}</dd></div>
@@ -300,14 +319,16 @@ function nowPanel(fc, h, isNow) {
 
 const splitText = (split) => Object.entries(split).map(([cls, n]) => `${n} ${cls}`).join(', ');
 
-function dayRow(d) {
+function dayRow(d, fc, region) {
   const b = d.best;
   const worth = b && b.stars >= 1;
+  const rental = b && fc.hours[b.peakIndex].rental;
+  const rent = region.rents || !canRent(rental) ? rentShort(rental) : `If renting: ${rental.pick.short}`;
   const mini = (label, x) => `<span class="mini"><small>${label}</small>${badge(x?.stars)}</span>`;
   return `<button type="button" data-date="${d.date}" aria-pressed="false">
     <span><b>${dayName(d.date)}</b><small>${dayDate(d.date)}</small></span>
     <span class="d-best"><small>${worth ? 'Best' : 'Surf'}, ${metres(b?.surf)}</small><b>${worth ? rangeLabel(b.from, b.to) : '-'}</b></span>
-    ${mini('Best', b)}${mini('6-9 am', d.dawn)}${mini('1-4 pm', d.arvo)}
+    ${mini('Best', b)}${mini('6-9 am', d.dawn)}${mini('1-4 pm', d.arvo)}${rent ? `<small class="d-rent">${rent}</small>` : ''}
   </button>`;
 }
 
@@ -398,7 +419,8 @@ function calcPanel(spot, region, h) {
     </dl>`}
     <h3>${h.surf == null ? 2 : 4}. Board</h3>
     <dl>
-      ${row(board.label, `Suits ${n1(board.goodFrom)}-${n1(board.goodTo)} m, too big above ${n1(board.tooBig)} m. The hint also looks at tide, reef and how steep the spot is. It does not change the stars`)}
+      ${region.rents ? '' : row(board.label, `Suits ${n1(board.goodFrom)}-${n1(board.goodTo)} m, too big above ${n1(board.tooBig)} m. The hint also looks at tide, reef and how steep the spot is. It does not change the stars`)}
+      ${h.rental ? row('Rental pick', `<b>${h.rental.pick.label}</b>. Rules that applied: ${h.rental.rules.join('; ')}`) : ''}
     </dl>
     <p>Size gets full marks from about 1.1 to 1.9 m. Onshore wind costs little when light and turns the surface choppy at about 10 kn. Offshore wind stays clean up to about 15 kn. A quarter of the gust excess is added to the wind speed. Wind direction is averaged so that a strong model counts for more than a nearly calm one.</p>
     <p>The rating was calibrated against a surfed morning at Sabang. Surf height is an estimate. Sandbanks, reefs and wave shadows close to shore are not in the models, and the swell directions that reach each beach were worked out from the shape of the coast.</p>
