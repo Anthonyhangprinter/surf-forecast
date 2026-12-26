@@ -1,7 +1,7 @@
 // Forecast method. Pure functions only: no DOM, no fetch, no clock.
 // Runs unchanged in the browser and in Node (see test/forecast.test.mjs).
 
-import { RIDER } from './spots.js';
+import { boardFor } from './spots.js';
 
 export const WAVE_MODELS = ['best_match', 'ecmwf_wam025', 'ncep_gfswave025'];
 export const WIND_MODELS = ['best_match', 'ecmwf_ifs025', 'gfs_seamless'];
@@ -183,22 +183,38 @@ export function bodyScale(h) {
   return 'double overhead';
 }
 
-/** Whether the configured board suits the hour, and why not when it does not. */
-export function boardHint(spot, h, tideFrac, board = RIDER.board) {
+/** What differs between kinds of board. steepFrom: surf height at which a steep spot becomes a problem. */
+export const BOARD_TYPES = {
+  midlength: {
+    steepFrom: 1.2,
+    whenSmall: 'A longboard would catch more.',
+    whenBig: 'A shorter board handles the drop better.',
+  },
+  'hybrid-short': {
+    steepFrom: 1.8, // shorter and more curved, so it fits a steep face better
+    whenSmall: 'A longer board with more foam would catch more.',
+    whenBig: 'Pick the smaller ones.',
+  },
+};
+
+/** Whether the region's board suits the hour, and why not when it does not. */
+export function boardHint(spot, h, tideFrac, board = boardFor(spot)) {
   const name = `the ${board.short}`;
+  const type = BOARD_TYPES[board.type];
+  const lotOfWave = board.softTop ? ' It is a lot of wave for a soft top.' : '';
   if (!isNum(h)) return { fit: 'no', text: 'No wave data to judge the board by.' };
   if (h < 0.35) return { fit: 'no', text: `Too small for ${name}.` };
   if (spot.breakType === 'reef' || spot.level === 'advanced') {
     const why = [spot.breakType === 'reef' && 'shallow reef', spot.level === 'advanced' && 'advanced only'].filter(Boolean).join(', ');
     return { fit: 'no', text: `Not a spot for ${name}: ${why}.` };
   }
-  if (h > board.tooBig) return { fit: 'no', text: `Too big for ${name}. Experienced surfers only.` };
+  if (h > board.tooBig) return { fit: 'no', text: `Too big for ${name}.${lotOfWave} Experienced surfers only.` };
   if (isNum(tideFrac) && (tideFrac < spot.tide[0] || tideFrac > spot.tide[1])) {
     return { fit: 'maybe', text: `Size aside, the tide is too ${tideFrac < spot.tide[0] ? 'low' : 'high'} for this spot.` };
   }
-  if (h < board.goodFrom) return { fit: 'maybe', text: `Weak for ${name}. A longboard would catch more.` };
-  if (h > board.goodTo) return { fit: 'maybe', text: `Big for ${name}. A shorter board handles the drop better.` };
-  if (spot.steepness === 'steep' && h > 1.2) return { fit: 'maybe', text: `Rideable on ${name}, but this spot gets steep. Take off early.` };
+  if (h < board.goodFrom) return { fit: 'maybe', text: `Weak for ${name}. ${type.whenSmall}` };
+  if (h > board.goodTo) return { fit: 'maybe', text: `Big for ${name}.${lotOfWave} ${type.whenBig}` };
+  if (spot.steepness === 'steep' && h > type.steepFrom) return { fit: 'maybe', text: `Rideable on ${name}, but this spot gets steep. Take off early.` };
   return { fit: 'yes', text: `Good size for the ${board.label}.` };
 }
 

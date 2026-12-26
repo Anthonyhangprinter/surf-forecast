@@ -66,14 +66,21 @@ Add an entry to `SPOTS` in `js/spots.js`:
 
 ## Change the board
 
-`RIDER` in `js/spots.js` holds the board name, length and the surf heights it suits, plus the height of the person in the side view.
+Each region names its board with `board`, an id in `BOARDS` in `js/spots.js`. Sydney uses the 6'4 Hypto Krypto soft top, Baler and La Union the 7'1 mid-length. The board drives the hint, the side view and its caption, not the stars.
+
+A board has a `label`, a `short` name, its `lengthM`, the surf heights it suits (`goodFrom`, `goodTo`, `tooBig`), an optional `softTop`, and a `type`:
+
+- `midlength`: steep spots get a warning above 1.2 m.
+- `hybrid-short`: copes with steeper waves, so the warning starts at 1.8 m.
+
+`RIDER` holds the height of the person in the side view.
 
 ## Add a region
 
 Sydney and La Union were added this way:
 
 1. **Pick a wave point** 5 to 10 km offshore. Ask the marine API for `wave_height` there with `models=best_match,ecmwf_wam025,ncep_gfswave025` and check that all three return numbers. Points close to shore are often empty.
-2. **Add the region** to `REGIONS` in `js/spots.js`: `id`, `name`, `timezone` (an IANA name such as `Australia/Sydney`) and `marine`. Tabs follow the order of this list, and the first is the default. A tab appears once the region has a beach. All times are shown in this time zone, whatever the phone is set to.
+2. **Add the region** to `REGIONS` in `js/spots.js`: `id`, `name`, `timezone` (an IANA name such as `Australia/Sydney`), `marine` and `board`. Tabs follow the order of this list, and the first is the default. A tab appears once the region has a beach. All times are shown in this time zone, whatever the phone is set to.
 3. **Add the beaches** to `SPOTS`. Measure `facingDeg` square to the sand on a map. For `swellWindow`, take the directions with a clear line from the beach past the headlands.
 4. **Check it**: add a case to the tests, and compare a day against a local report.
 

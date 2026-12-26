@@ -1,5 +1,5 @@
 // Pages, routing and controls. All forecast numbers come from forecast.js.
-import { RIDER, activeRegions, regionById, spotById, spotsIn } from './spots.js';
+import { RIDER, activeRegions, boardFor, regionById, spotById, spotsIn } from './spots.js';
 import { fetchRegion, readCache, writeCache, isFresh, dataFor, wavePoint, windPoint } from './api.js';
 import {
   buildForecast, indexAt, referenceIndex, verdict, confidence, compass, toFeet, hourLabel, rangeLabel,
@@ -254,7 +254,7 @@ function renderSpot(spot, region) {
     $('now').innerHTML = nowPanel(fc, h, h.i === nowIndex);
     const swellDir = h.mainDir ?? h.raw.waveDir;
     $('side-cap').textContent = isNum(h.surf)
-      ? `${metres(h.surf)} waves, one every ${n0(h.raw.wavePeriod)} seconds, shown at double speed. The person is ${RIDER.heightM} m and the board is a ${RIDER.board.short}.`
+      ? `${metres(h.surf)} waves, one every ${n0(h.raw.wavePeriod)} seconds, shown at double speed. The person is ${RIDER.heightM} m and the board is a ${boardFor(spot).short}.`
       : 'No wave data for this hour.';
     $('map-cap').textContent = `Swell lines come from ${compass(swellDir)} (${n0(swellDir)}°). ${h.wind.cls === 'unknown' ? 'There is no wind data for this hour.' : `The pink arrow is the wind, from ${compass(h.raw.windDir)} at ${n0(h.raw.windSpeed)} kn.`} The pink fan shows swell directions that reach the beach directly.`;
     $('tide').innerHTML = tideChart(fc, day, h);
@@ -358,6 +358,7 @@ function calcPanel(spot, region, h) {
   const list = (obj, fmt) => Object.entries(obj).map(([k, v]) => `${MODEL_NAMES[k]} ${fmt(v)}`).join(', ') || 'none';
   const wave = wavePoint(region, spot);
   const wind = windPoint(spot);
+  const board = boardFor(spot);
   const pct = (v) => `${Math.round((v ?? 0) * 100)}%`;
   const row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
   const out = h.surf == null ? 0 : degreesOutside(spot, h.swellDirUsed);
@@ -395,6 +396,10 @@ function calcPanel(spot, region, h) {
       ${row('Tide', pct(h.tideScore))}
       ${row('Stars', h.score == null ? 'not rated without wind' : `5 x the four above = ${h.score.toFixed(2)}, shown as <b>${h.stars}</b>`)}
     </dl>`}
+    <h3>${h.surf == null ? 2 : 4}. Board</h3>
+    <dl>
+      ${row(board.label, `Suits ${n1(board.goodFrom)}-${n1(board.goodTo)} m, too big above ${n1(board.tooBig)} m. The hint also looks at tide, reef and how steep the spot is. It does not change the stars`)}
+    </dl>
     <p>Size gets full marks from about 1.1 to 1.9 m. Onshore wind costs little when light and turns the surface choppy at about 10 kn. Offshore wind stays clean up to about 15 kn. A quarter of the gust excess is added to the wind speed. Wind direction is averaged so that a strong model counts for more than a nearly calm one.</p>
     <p>The rating was calibrated against a surfed morning at Sabang. Surf height is an estimate. Sandbanks, reefs and wave shadows close to shore are not in the models, and the swell directions that reach each beach were worked out from the shape of the coast.</p>
     <p>Data comes from <a href="https://open-meteo.com/">Open-Meteo</a>, with waves and tide read offshore at ${wave.lat}, ${wave.lon} and wind at ${wind.lat}, ${wind.lon}. Tide is height against mean sea level from a coarse ocean model, so do not use it for navigation.</p>`;

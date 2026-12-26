@@ -1,7 +1,7 @@
 // Side-on view: open sea on the left, beach on the right. Vertical distances
 // (wave, surfer, board, tide) are to one scale; horizontal ones are squeezed.
 import { startLoop, rand, lerp, smooth } from './canvas-loop.js';
-import { RIDER } from './spots.js';
+import { RIDER, boardFor } from './spots.js';
 
 const SPEEDUP = 2; // shown in the caption: waves pass at twice real speed
 const DRY = 0.86; // where the mean water line meets the sand, as a share of the width
@@ -78,6 +78,7 @@ export function createSideView(canvas, spot) {
   let phase = 0; // waves gone past since the start
   let clock = 0;
   const reef = spot.breakType === 'reef';
+  const boardM = boardFor(spot).lengthM;
 
   // Water depth below mean tide in metres at u (0..1); negative is dry land.
   const depthAt = (u, deep) => {
@@ -248,7 +249,7 @@ export function createSideView(canvas, spot) {
     ctx.fillStyle = bed;
     ctx.fill();
 
-    drawStander(ctx, w * 0.915, meanY + depthAt(0.915, deep) * scale, scale);
+    drawStander(ctx, w * 0.915, meanY + depthAt(0.915, deep) * scale, scale, boardM);
 
     // ----- lip, spray, white water, surfer -----
     for (const wv of waves) {
@@ -324,7 +325,7 @@ export function createSideView(canvas, spot) {
         const [x, y] = wv.at([lerp(0.62, 1.5, go), lerp(0.36, 0.08, smooth(-0.17, 0.02, b))]);
         ctx.globalAlpha = up;
         drawWake(x, y);
-        drawRider(ctx, x, y, scale, lerp(0.62, 0.2, smooth(-0.15, 0.08, b)));
+        drawRider(ctx, x, y, scale, lerp(0.62, 0.2, smooth(-0.15, 0.08, b)), boardM);
         ctx.globalAlpha = 1;
       }
     }
@@ -408,9 +409,9 @@ function inMetres(ctx, x, y, scale, draw) {
 }
 
 /** Surfer crouched on the board, which tilts down the face by `tilt` radians. */
-function drawRider(ctx, x, y, scale, tilt) {
+function drawRider(ctx, x, y, scale, tilt, boardM) {
   // The board points partly along the wave, so it looks shorter from the side.
-  const L = (RIDER.board.lengthM / 2) * 0.68;
+  const L = (boardM / 2) * 0.68;
   const board = [[-L, -0.04], [L * 0.7, 0], [L, -0.16]];
   inMetres(ctx, x, y, scale, () => {
     ctx.rotate(tilt);
@@ -428,8 +429,8 @@ function drawRider(ctx, x, y, scale, tilt) {
 }
 
 /** Person on the sand holding the board upright. Drawn at 1.75 m, then scaled. */
-function drawStander(ctx, x, y, scale) {
-  const L = RIDER.board.lengthM / 2;
+function drawStander(ctx, x, y, scale, boardM) {
+  const L = boardM / 2;
   inMetres(ctx, x, y, scale, () => {
     ctx.fillStyle = BOARD;
     ctx.strokeStyle = SUIT;

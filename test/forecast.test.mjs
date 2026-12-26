@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { windConsensus, windSplit, windQuality, boardHint, buildForecast, rateHour, verdict, compass, meanDirection, exposure, summariseBlock, bestWindow } from '../js/forecast.js';
 import { marineUrl, weatherUrl, windPoint } from '../js/api.js';
-import { REGIONS, spotById, regionById, spotsIn, activeRegions } from '../js/spots.js';
+import { REGIONS, spotById, regionById, spotsIn, activeRegions, boardFor } from '../js/spots.js';
 
 const fixture = new URL('./fixture-2026-12-23.json', import.meta.url);
 const spot = spotById('sabang');
@@ -97,6 +97,21 @@ assert.match(windQuality(spot, 7, 57, 19).label, /^moderate/);
 assert.match(boardHint(cem, 1.2, 0.8).text, /shallow reef, advanced only/);
 assert.match(boardHint(spotById('charlies'), 1.2, 0.05).text, /tide is too low/);
 assert.equal(boardHint(spot, 1.2, 0.5).fit, 'yes');
+
+// Each region has its own board.
+const tama = spotById('tamarama'), bondi = spotById('bondi');
+assert.equal(boardFor(bondi).short, "6'4");
+for (const id of ['sabang', 'urbiztondo']) assert.equal(boardFor(spotById(id)).short, "7'1");
+for (const r of REGIONS) assert.ok(r.board && spotsIn(r.id).every((b) => boardFor(b)?.lengthM), `${r.id} has a board`);
+assert.equal(boardHint(bondi, 1.2, 0.5).text, "Good size for the 6'4 Hypto Krypto soft top (45 L).");
+assert.equal(boardHint(spot, 1.2, 0.5).text, "Good size for the 7'1 mid-length.");
+assert.equal(boardHint(tama, 1.5, 0.5).fit, 'yes', 'the hybrid copes with a steep 1.5 m');
+assert.equal(boardHint(tama, 1.5, 0.5, boardFor(spot)).fit, 'maybe', 'the mid-length does not');
+assert.match(boardHint(tama, 1.9, 0.5).text, /gets steep/);
+assert.match(boardHint(bondi, 0.65, 0.5).text, /longer board with more foam/);
+for (const h of [2.3, 3]) assert.match(boardHint(bondi, h, 0.5).text, /lot of wave for a soft top/);
+assert.match(boardHint(spot, 2, 0.5).text, /^Big for the 7'1\. A shorter board/);
+for (let h = 0; h < 4; h += 0.1) assert.doesNotMatch(boardHint(bondi, h, 0.5).text, /shorter board|7'1/);
 
 // Hours with no wind: a height, no stars, and no odd wording.
 const calm = structuredClone(data.weather);

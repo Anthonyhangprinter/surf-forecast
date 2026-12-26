@@ -18,16 +18,31 @@
 // unverified   true when we could not confirm it as a surf spot: tagged in the
 //              app and sorted after the confirmed ones
 
-// Who the board hint and the scale figure are for. Surf heights in metres.
-export const RIDER = {
-  heightM: 1.75,
-  board: {
+// The person in the side view.
+export const RIDER = { heightM: 1.75 };
+
+// Boards the hint can judge; each region names the one ridden there.
+// Surf heights in metres. `type` sets how the board copes with steep waves
+// (see BOARD_TYPES in forecast.js).
+export const BOARDS = {
+  midlength71: {
+    type: 'midlength',
     label: "7'1 mid-length",
     short: "7'1",
     lengthM: 2.16,
     goodFrom: 0.6, // below this it struggles to catch waves
     goodTo: 1.75, // above this the drop gets hard
     tooBig: 2.3,
+  },
+  hypto64: {
+    type: 'hybrid-short',
+    label: "6'4 Hypto Krypto soft top (45 L)",
+    short: "6'4",
+    lengthM: 1.93,
+    softTop: true,
+    goodFrom: 0.7, // shorter, but 45 L still catches small waves
+    goodTo: 2,
+    tooBig: 2.6,
   },
 };
 
@@ -39,6 +54,7 @@ export const REGIONS = [
     timezone: 'Australia/Sydney',
     // One point for all five beaches, so they are compared on the same swell.
     marine: { lat: -33.9, lon: 151.35 },
+    board: 'hypto64',
   },
   {
     id: 'baler',
@@ -46,12 +62,14 @@ export const REGIONS = [
     timezone: 'Asia/Manila',
     // Offshore wave point. The model cell closest to shore is land-masked.
     marine: { lat: 15.76, lon: 121.65 },
+    board: 'midlength71',
   },
   {
     id: 'launion',
     name: 'La Union',
     timezone: 'Asia/Manila',
     marine: { lat: 16.66, lon: 120.2 },
+    board: 'midlength71',
   },
 ];
 
@@ -347,3 +365,4 @@ export const spotById = (id) => SPOTS.find((s) => s.id === id);
 export const regionById = (id) => REGIONS.find((r) => r.id === id);
 export const spotsIn = (regionId) => SPOTS.filter((s) => s.region === regionId);
 export const activeRegions = () => REGIONS.filter((r) => spotsIn(r.id).length);
+export const boardFor = (spot) => BOARDS[regionById(spot.region).board];
