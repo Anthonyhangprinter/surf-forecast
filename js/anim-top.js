@@ -59,7 +59,7 @@ export function createTopView(canvas, spot) {
     ctx.fillStyle = c.arc;
     ctx.fill();
 
-    const dir = hour.swellDirUsed ?? hour.raw.waveDir;
+    const dir = hour.mainDir ?? hour.raw.waveDir;
     const surf = hour.surf ?? 0;
     const period = Math.max(4, hour.raw.wavePeriod ?? 8);
     phase += (dt * 2) / period; // same double speed as the side view
@@ -125,7 +125,7 @@ export function createTopView(canvas, spot) {
         }
         ctx.globalAlpha = 1;
       }
-      const calmness = 1 - Math.min(1, (hour.expSwell ?? 1) / 0.6);
+      const calmness = 1 - Math.min(1, (hour.mainExposure ?? 1) / 0.6);
       if (calmness > 0) { // sheltered: the swell fades towards the beach
         const calm = seaward(0.6);
         calm.addColorStop(0, c.shallow);

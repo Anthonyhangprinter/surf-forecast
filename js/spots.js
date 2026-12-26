@@ -37,12 +37,13 @@ export const REGIONS = [
     // Offshore wave point. The model cell closest to shore is land-masked.
     marine: { lat: 15.76, lon: 121.65 },
   },
-  // {
-  //   id: 'sydney',
-  //   name: 'Sydney',
-  //   timezone: 'Australia/Sydney',
-  //   marine: { lat: -33.95, lon: 151.35 }, // VERIFY
-  // },
+  {
+    id: 'sydney',
+    name: 'Sydney',
+    timezone: 'Australia/Sydney',
+    // One point for all five beaches, so they are compared on the same swell.
+    marine: { lat: -33.9, lon: 151.35 },
+  },
 ];
 
 export const SPOTS = [
@@ -151,24 +152,94 @@ export const SPOTS = [
     notes: 'Sheltered cove. We could not confirm that people surf here.',
   },
 
-  // Example of a Sydney entry. Uncomment the region above as well and the
-  // Sydney tab appears by itself.
-  // {
-  //   id: 'maroubra',
-  //   region: 'sydney',
-  //   name: 'Maroubra',
-  //   lat: -33.95,
-  //   lon: 151.257,
-  //   facingDeg: 100, // VERIFY
-  //   swellWindow: [40, 180], // VERIFY
-  //   breakType: 'beach',
-  //   steepness: 'medium',
-  //   level: 'intermediate',
-  //   tide: [0.2, 0.8], // VERIFY
-  //   tideCare: 0.3,
-  //   shape: 'cove',
-  //   notes: 'Swell magnet with banks along the whole beach.',
-  // },
+  // Sydney positions, facing and swell windows are measured from the
+  // OpenStreetMap coastline: facing is square to the sand, and the window is
+  // where at least half the beach has a clear line past the headlands.
+  {
+    // Confidence: high on position and facing, medium on the window.
+    id: 'bondi',
+    region: 'sydney',
+    name: 'Bondi Beach',
+    lat: -33.8913,
+    lon: 151.2781,
+    facingDeg: 150,
+    swellWindow: [112, 187],
+    breakType: 'beach',
+    steepness: 'medium',
+    level: 'beginner',
+    tide: [0, 1],
+    tideCare: 0,
+    shape: 'cove',
+    notes: 'Beginner at the north end, intermediate at the south, all tides. The south end is sheltered from south wind but has a strong rip, the Backpackers\' Express. Crowded.',
+  },
+  {
+    // Confidence: high on position and facing, medium on the window.
+    id: 'tamarama',
+    region: 'sydney',
+    name: 'Tamarama',
+    lat: -33.9004,
+    lon: 151.2707,
+    facingDeg: 140,
+    swellWindow: [63, 177],
+    breakType: 'beach',
+    steepness: 'steep',
+    level: 'intermediate',
+    tide: [0.25, 0.75],
+    tideCare: 0.4,
+    shape: 'cove',
+    notes: 'Small cove with a shore break and rock reefs, intermediate to advanced, best around mid tide. Strong rips.',
+  },
+  {
+    // Confidence: high on position and facing, medium on the window, low on the tide.
+    id: 'bronte',
+    region: 'sydney',
+    name: 'Bronte',
+    lat: -33.9036,
+    lon: 151.2688,
+    facingDeg: 100,
+    swellWindow: [52, 168],
+    breakType: 'beach',
+    steepness: 'medium',
+    level: 'intermediate',
+    tide: [0.25, 0.75],
+    tideCare: 0.3,
+    shape: 'cove',
+    notes: 'Beach break with a reef at the south end, intermediate, best around mid tide. Strong rip at the south end, the Bronte Express, and rocks.',
+  },
+  {
+    // Confidence: high on position and facing, medium on the window.
+    id: 'maroubra',
+    region: 'sydney',
+    name: 'Maroubra',
+    lat: -33.9495,
+    lon: 151.2572,
+    facingDeg: 100,
+    swellWindow: [40, 175], // coastline sightline gives 147; widened because Maroubra is known locally to take south swell (north end)
+    breakType: 'beach',
+    steepness: 'medium',
+    level: 'beginner',
+    tide: [0, 1],
+    tideCare: 0,
+    shape: 'open',
+    notes: 'Long, consistent beach break for all levels and all tides. Watch for rips.',
+  },
+  {
+    // Confidence: high on position and facing, medium on the window.
+    id: 'curlcurl',
+    region: 'sydney',
+    name: 'Curl Curl',
+    lat: -33.7704,
+    lon: 151.2953,
+    facingDeg: 127,
+    swellWindow: [57, 166],
+    breakType: 'beach',
+    steepness: 'medium',
+    level: 'intermediate',
+    tide: [0, 1],
+    tideCare: 0,
+    shape: 'open',
+    notes: 'Consistent beach break with peaks at both ends, intermediate, all tides. Watch for rips.',
+  },
 ];
 
 export const spotById = (id) => SPOTS.find((s) => s.id === id);

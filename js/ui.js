@@ -55,9 +55,16 @@ const windSide = (h) => (h.wind.cls === 'unknown' ? 'no wind data' : h.wind.cls)
 function stamp(region) {
   const d = state.data[region.id];
   if (!d) return '';
-  const t = new Date(d.fetchedAt);
-  const at = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`
-    + (t.toDateString() === new Date().toDateString() ? '' : ` on ${t.getDate()} ${MONTH[t.getMonth()]}`);
+  // Shown in the region's own time, like every other time in the app.
+  const inRegion = (ms) => {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: region.timezone, day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(ms);
+    const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
+    return { time: `${p.hour}:${p.minute}`, date: `${Number(p.day)} ${MONTH[Number(p.month) - 1]}` };
+  };
+  const then = inRegion(d.fetchedAt);
+  const at = `${then.time} ${region.name} time${then.date === inRegion(Date.now()).date ? '' : ` on ${then.date}`}`;
   const failed = state.error[region.id];
   const busy = state.loading[region.id];
   return `<p class="stamp${failed ? ' warn' : ''}" role="status">${failed ? 'Could not update. Showing data' : 'Data'} from ${at}
@@ -101,12 +108,22 @@ async function load(region, force = false) {
 
 // ---------- routing ----------
 
+const LAST_REGION = 'surf-forecast:last-region';
+function lastRegion() {
+  try { return localStorage.getItem(LAST_REGION); } catch { return null; }
+}
+function rememberRegion(id) {
+  try { localStorage.setItem(LAST_REGION, id); } catch { /* storage off: the first tab stays the default */ }
+}
+
 function route() {
   const id = location.hash.slice(1);
   const spot = spotById(id);
   if (spot) return { spot, region: regionById(spot.region) };
   const regions = activeRegions();
-  return { region: regions.find((r) => `region-${r.id}` === id) || regions[0] };
+  const picked = regions.find((r) => `region-${r.id}` === id);
+  if (picked) rememberRegion(picked.id);
+  return { region: picked || regions.find((r) => r.id === lastRegion()) || regions[0] };
 }
 
 function render() {
@@ -235,7 +252,7 @@ function renderSpot(spot, region) {
     slider.setAttribute('aria-valuetext', `${hourLabel(h.hour)}, ${h.stars ?? 'no'} stars, ${verdict(fc, h.i)}`);
     $('scrub-out').innerHTML = `<b>${dayName(h.date)} ${hourLabel(h.hour)}</b> ${badge(h.stars)} ${metres(h.surf)}, ${windSide(h)}`;
     $('now').innerHTML = nowPanel(fc, h, h.i === nowIndex);
-    const swellDir = h.swellDirUsed ?? h.raw.waveDir;
+    const swellDir = h.mainDir ?? h.raw.waveDir;
     $('side-cap').textContent = isNum(h.surf)
       ? `${metres(h.surf)} waves, one every ${n0(h.raw.wavePeriod)} seconds, shown at double speed. The person is ${RIDER.heightM} m and the board is a ${RIDER.board.short}.`
       : 'No wave data for this hour.';
@@ -275,7 +292,7 @@ function nowPanel(fc, h, isNow) {
     <p class="board b-${h.board.fit}">${h.board.text}</p>
     <dl class="facts-row">
       <div><dt>Wind</dt><dd>${windText(h)}</dd><dd class="sub">${h.wind.cls === 'unknown' ? 'no data' : `${h.wind.cls}, gusts ${n0(r.windGust)}`}</dd></div>
-      <div><dt>Period</dt><dd>${n0(r.wavePeriod)} s</dd><dd class="sub">from ${compass(h.swellDirUsed ?? r.waveDir)}</dd></div>
+      <div><dt>Period</dt><dd>${n0(r.wavePeriod)} s</dd><dd class="sub">from ${compass(h.mainDir ?? r.waveDir)}</dd></div>
       <div><dt>Tide</dt><dd>${metres(r.tide)}</dd><dd class="sub">${h.tideTrend}</dd></div>
     </dl>
     <p class="range">Offshore ${metres(r.waveHeight)}, ${n1(r.waveMin)}-${n1(r.waveMax)} across ${count} models (${confidence(r, count)}). At the beach ${n1(h.surfMin)}-${n1(h.surfMax)} m.${r.windSplit ? ` Wind models disagree: ${splitText(r.windSplit)}.` : ''}</p>`;
@@ -357,6 +374,7 @@ function calcPanel(spot, region, h) {
       ${row('Period', `<b>${n1(r.wavePeriod)} s</b><br><small>${list(m.wavePeriod, (v) => `${n1(v)} s`)}</small>`)}
       ${row('Wave direction', `<b>${compass(r.waveDir)} ${n0(r.waveDir)}°</b><br><small>${list(m.waveDir, (v) => `${n0(v)}°`)}</small>`)}
       ${row('Swell part', split ? `${metres(r.swellHeight)} from ${compass(r.swellDir)} ${n0(r.swellDir)}°, period ${n1(r.swellPeriod)} s` : 'not given, so the total is used')}
+      ${isNum(r.swell2Height) ? row('Second swell', `${metres(r.swell2Height)} from ${compass(r.swell2Dir)} ${n0(r.swell2Dir)}°, period ${n1(r.swell2Period)} s`) : ''}
       ${row('Wind-wave part', `${metres(r.windSeaHeight)} from ${compass(r.windSeaDir)}`)}
       ${row('Wind', `<b>${n1(r.windSpeed)} kn from ${compass(r.windDir)}</b>, gusts ${n1(r.windGust)}<br><small>${Object.keys(m.windSpeed).map((k) => `${MODEL_NAMES[k]} ${n1(m.windSpeed[k])} kn ${compass(m.windDir[k])}`).join(', ') || 'none'}</small>`)}
     </dl>
@@ -364,7 +382,8 @@ function calcPanel(spot, region, h) {
     <dl>
       ${row('Swell, all-model level', split ? `${r.swellHeight.toFixed(2)} m x ${h.modelAdjust.toFixed(2)} = ${h.swellUsed.toFixed(2)} m` : `${h.swellUsed.toFixed(2)} m`)}
       ${row('Reaches the beach', `${pct(h.expSwell)}. ${reach}`)}
-      ${row('With wind waves at half', `${h.reaching.toFixed(2)} m`)}
+      ${h.swell2Used > 0 ? row('Second swell', `${h.swell2Used.toFixed(2)} m, of which ${pct(h.expSwell2)} reaches the beach`) : ''}
+      ${row('All swell, plus wind waves at half', `${h.reaching.toFixed(2)} m`)}
       ${row('Period factor', `x ${h.periodFactor.toFixed(2)}, the square root of period / 10`)}
       ${row('Surf height', `<b>${h.surf.toFixed(2)} m</b> (${feet(h.surf)}), ${n1(h.surfMin)}-${n1(h.surfMax)} m across models`)}
     </dl>

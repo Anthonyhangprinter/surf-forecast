@@ -1,11 +1,12 @@
-// node test/forecast.test.mjs          saved 23 Dec 2026 data + sanity cases
-// node test/forecast.test.mjs --live   same, with data fetched now (23 Dec needs past_days <= 2)
-// node test/forecast.test.mjs --save   fetch and overwrite the saved data
+// node test/forecast.test.mjs          saved Baler data, sanity cases, Sydney cases
+// node test/forecast.test.mjs --live   also fetches Sydney now and prints a table
+// node test/forecast.test.mjs --save   fetch and overwrite the saved data (needs
+//                                      23 Dec 2026 to be within two days)
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { windConsensus, windSplit, windQuality, boardHint, buildForecast, rateHour, verdict, compass, meanDirection, exposure, summariseBlock, bestWindow } from '../js/forecast.js';
+import { referenceIndex, windConsensus, windSplit, windQuality, boardHint, buildForecast, rateHour, verdict, compass, meanDirection, exposure, summariseBlock, bestWindow } from '../js/forecast.js';
 import { marineUrl, weatherUrl, windPoint } from '../js/api.js';
-import { spotById, regionById } from '../js/spots.js';
+import { spotById, regionById, spotsIn } from '../js/spots.js';
 
 const fixture = new URL('./fixture-2026-12-23.json', import.meta.url);
 const spot = spotById('sabang');
@@ -13,15 +14,16 @@ const region = regionById(spot.region);
 const get = async (u) => { const r = await fetch(u); assert.ok(r.ok, `${r.status} ${u}`); return r.json(); };
 
 let data;
-if (process.argv.some((a) => a === '--live' || a === '--save')) {
+if (process.argv.includes('--save')) {
   const [marine, weather] = await Promise.all([
     get(marineUrl([region.marine], region.timezone, { pastDays: 2 })),
     get(weatherUrl([windPoint(spot)], region.timezone, { pastDays: 2 })),
   ]);
   data = { marine, weather };
-  if (process.argv.includes('--save')) writeFileSync(fixture, JSON.stringify(data));
+  writeFileSync(fixture, JSON.stringify(data));
 } else data = JSON.parse(readFileSync(fixture, 'utf8'));
 
+// Hour stamps use the region's offset, not this computer's.
 const fc = buildForecast(spot, data.marine, data.weather);
 const at = (h) => fc.hours.find((x) => x.time === `2026-12-23T${String(h).padStart(2, '0')}:00`);
 const f = (v, n = 1) => (v == null ? '-' : v.toFixed(n));
@@ -112,4 +114,57 @@ const bare = structuredClone(data.marine);
 bare.hourly = Object.fromEntries(Object.entries(bare.hourly).filter(([k]) => k === 'time' || k.endsWith('_marine_best_match')).map(([k, v]) => [k.replace('_marine_best_match', ''), v]));
 assert.ok(buildForecast(spot, bare, data.weather).hours[54].surf > 0.5);
 assert.ok(bestWindow(day.hours));
+// ---------- Sydney ----------
+const sydney = regionById('sydney');
+const beaches = spotsIn('sydney');
+const table = (title, over) => {
+  const out = Object.fromEntries(beaches.map((b) => [b.id, rateHour(b, { ...base, ...over })]));
+  console.log(`${title.padEnd(26)} ${beaches.map((b) => `${b.id} ${f(out[b.id].surf, 2)} ${out[b.id].wind.cls}`).join(', ')}`);
+  return out;
+};
+console.log('\nSydney, 1.5 m at 9 s');
+const south = table('S swell 170', { swellDir: 170, waveDir: 170 });
+const east = table('ESE swell 115', { swellDir: 115, waveDir: 115 });
+const ne = table('NE swell 60', { swellDir: 60, waveDir: 60 });
+// Bondi and Tamarama look south; Maroubra faces east so a south swell arrives at an angle.
+assert.ok(south.bondi.surf > south.curlcurl.surf && south.curlcurl.surf > south.maroubra.surf);
+assert.ok(south.curlcurl.surf > south.bronte.surf && south.maroubra.surf > 0.3);
+assert.ok(ne.maroubra.surf > ne.curlcurl.surf && ne.curlcurl.surf > ne.bondi.surf, 'Bondi is sheltered from NE swell');
+for (const b of beaches) assert.ok(east[b.id].surf > 0.9, `${b.id} works on ESE swell`);
+const southerly = table('20 kn S wind', { windSpeed: 20, windDir: 180, windGust: 27 });
+assert.notEqual(southerly.maroubra.wind.cls, 'offshore');
+assert.ok(southerly.maroubra.stars <= 2);
+const westerly = table('10 kn W wind', { windSpeed: 10, windDir: 270, windGust: 14 });
+for (const b of beaches) assert.equal(westerly[b.id].wind.cls, 'offshore', `${b.id} W wind`);
+
+// Two swells at once: energy adds, and the one that gets in sets the direction.
+const two = { swellHeight: 1.2, swellDir: 60, swell2Height: 0.9, swell2Dir: 170, waveHeight: 1.5 };
+const oneOnly = rateHour(spotById('bondi'), { ...base, ...two, swell2Height: 0 });
+const both = rateHour(spotById('bondi'), { ...base, ...two });
+assert.ok(both.surf > oneOnly.surf * 2);
+assert.equal(both.mainDir, 170);
+assert.equal(both.swellDirUsed, 60);
+for (const b of beaches) assert.ok(rateHour(b, { ...base, ...two }).surf <= 1.5, 'never above the total offshore height');
+
+if (process.argv.includes('--live')) {
+  const [marine, weather] = await Promise.all([
+    get(marineUrl([sydney.marine], sydney.timezone)),
+    get(weatherUrl(beaches.map(windPoint), sydney.timezone)),
+  ]);
+  const now = Date.now();
+  const local = new Intl.DateTimeFormat('sv-SE', { timeZone: sydney.timezone, dateStyle: 'short', timeStyle: 'short' }).format(now);
+  console.log(`\nSydney live, local time ${local}`);
+  for (const [i, b] of beaches.entries()) {
+    const fc2 = buildForecast(b, marine, weather[i]);
+    const current = fc2.hours.find((h) => now >= h.ts && now < h.ts + 3600e3);
+    assert.equal(current.time.slice(0, 13).replace('T', ' '), local.slice(0, 13), 'current hour is Sydney time');
+    const today = fc2.hours.find((h) => h.date === current.date && h.daylight);
+    for (const h of [today, fc2.hours[referenceIndex(fc2, now)]]) {
+      const r = h.raw;
+      console.log(`${b.id.padEnd(9)} ${h.time.slice(5)}  offshore ${f(r.waveHeight)} (${f(r.waveMin)}-${f(r.waveMax)}) ${f(r.wavePeriod)} s, ${f(r.swellHeight)}@${f(r.swellDir, 0)} + ${f(r.swell2Height)}@${f(r.swell2Dir, 0)} + wind ${f(r.windSeaHeight)}@${f(r.windSeaDir, 0)}  surf ${f(h.surf)}  wind ${f(r.windSpeed)} kn ${compass(r.windDir)}  ${h.stars}  ${verdict(fc2, h.i)}`);
+      assert.ok(h.surf <= r.waveHeight * 1.31);
+      assert.equal(Object.keys(h.models.waveHeight).length, 3);
+    }
+  }
+}
 console.log('\nAll checks passed');

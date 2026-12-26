@@ -6,12 +6,13 @@ const WEATHER = 'https://api.open-meteo.com/v1/forecast';
 const MARINE_VARS = [
   'wave_height', 'wave_direction', 'wave_period',
   'swell_wave_height', 'swell_wave_direction', 'swell_wave_period', 'swell_wave_peak_period',
+  'secondary_swell_wave_height', 'secondary_swell_wave_direction', 'secondary_swell_wave_period',
   'wind_wave_height', 'wind_wave_direction', 'sea_level_height_msl',
 ];
 const WIND_VARS = ['wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'precipitation'];
 const DAYS = 8;
 const FRESH_MS = 30 * 60e3;
-const VERSION = 1;
+const VERSION = 2; // raise when the requested variables change
 
 export function marineUrl(points, timezone, { pastDays = 0, models = WAVE_MODELS } = {}) {
   return build(MARINE, points, timezone, pastDays, { hourly: MARINE_VARS.join(','), models: models.join(',') });

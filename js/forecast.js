@@ -204,7 +204,7 @@ export function boardHint(spot, h, tideFrac, board = RIDER.board) {
 /**
  * One beach, one hour. `raw` holds consensus inputs:
  * waveHeight, waveMin, waveMax, wavePeriod, waveDir, defaultWaveHeight,
- * swellHeight, swellDir, windSeaHeight, windSeaDir, windSpeed, windDir, windGust, tideFrac
+ * swellHeight, swellDir, swell2Height, swell2Dir, windSeaHeight, windSeaDir, windSpeed, windDir, windGust, tideFrac
  */
 export function rateHour(spot, raw) {
   const wind = windQuality(spot, raw.windSpeed, raw.windDir, raw.windGust);
@@ -219,13 +219,15 @@ export function rateHour(spot, raw) {
   const adjust = split && raw.defaultWaveHeight > 0.05 ? raw.waveHeight / raw.defaultWaveHeight : 1;
   const swell = split ? raw.swellHeight * adjust : raw.waveHeight;
   const swellDir = split ? raw.swellDir : raw.waveDir;
+  const swell2 = split && isNum(raw.swell2Height) && isNum(raw.swell2Dir) ? raw.swell2Height * adjust : 0;
   const windSea = split && isNum(raw.windSeaHeight) ? raw.windSeaHeight * adjust : 0;
   const windSeaDir = isNum(raw.windSeaDir) ? raw.windSeaDir : raw.waveDir;
 
   const expSwell = exposure(spot, swellDir);
+  const expSwell2 = swell2 ? exposure(spot, raw.swell2Dir) : 0;
   const expSea = exposure(spot, windSeaDir);
-  // Wave energy goes with height squared, so the two parts add as squares.
-  const reaching = Math.hypot(swell * expSwell, windSea * expSea * TUNING.windSeaWeight);
+  // Wave energy goes with height squared, so the parts add as squares.
+  const reaching = Math.hypot(swell * expSwell, swell2 * expSwell2, windSea * expSea * TUNING.windSeaWeight);
   const surf = reaching * pf;
   const rel = raw.waveHeight > 0 ? surf / raw.waveHeight : 0;
 
@@ -239,6 +241,11 @@ export function rateHour(spot, raw) {
     ...out,
     swellUsed: swell,
     swellDirUsed: swellDir,
+    swell2Used: swell2,
+    expSwell2,
+    // The swell that matters most at this beach, which may be the second one.
+    mainDir: swell2 * expSwell2 > swell * expSwell ? raw.swell2Dir : swellDir,
+    mainExposure: swell2 * expSwell2 > swell * expSwell ? expSwell2 : expSwell,
     windSeaUsed: windSea,
     modelAdjust: adjust,
     expSwell,
@@ -325,6 +332,9 @@ export function buildForecast(spot, marine, weather) {
       swellDir: one('swell_wave_direction', i),
       swellPeriod: one('swell_wave_period', i),
       swellPeakPeriod: one('swell_wave_peak_period', i),
+      swell2Height: one('secondary_swell_wave_height', i),
+      swell2Dir: one('secondary_swell_wave_direction', i),
+      swell2Period: one('secondary_swell_wave_period', i),
       windSeaHeight: one('wind_wave_height', i),
       windSeaDir: one('wind_wave_direction', i),
       windSpeed: wind.speed,
@@ -427,7 +437,7 @@ export function verdict(fc, i) {
   const h = fc.hours[i];
   if (h.surf == null) return 'No wave data for this hour.';
   if (h.surf < 0.2) {
-    return h.raw.waveHeight > 0.6 && h.expSwell < 0.15
+    return h.raw.waveHeight > 0.6 && h.mainExposure < 0.15
       ? 'Flat here. The swell is coming from an angle this beach is sheltered from.'
       : 'Flat. Nothing to ride.';
   }
