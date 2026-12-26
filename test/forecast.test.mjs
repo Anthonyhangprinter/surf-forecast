@@ -1,12 +1,12 @@
 // node test/forecast.test.mjs          saved Baler data, sanity cases, Sydney cases
-// node test/forecast.test.mjs --live   also fetches Sydney now and prints a table
+// node test/forecast.test.mjs --live   also fetches Sydney and La Union now, prints tables
 // node test/forecast.test.mjs --save   fetch and overwrite the saved data (needs
 //                                      23 Dec 2026 to be within two days)
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { referenceIndex, windConsensus, windSplit, windQuality, boardHint, buildForecast, rateHour, verdict, compass, meanDirection, exposure, summariseBlock, bestWindow } from '../js/forecast.js';
+import { windConsensus, windSplit, windQuality, boardHint, buildForecast, rateHour, verdict, compass, meanDirection, exposure, summariseBlock, bestWindow } from '../js/forecast.js';
 import { marineUrl, weatherUrl, windPoint } from '../js/api.js';
-import { spotById, regionById, spotsIn } from '../js/spots.js';
+import { REGIONS, spotById, regionById, spotsIn, activeRegions } from '../js/spots.js';
 
 const fixture = new URL('./fixture-2026-12-23.json', import.meta.url);
 const spot = spotById('sabang');
@@ -117,9 +117,9 @@ assert.ok(bestWindow(day.hours));
 // ---------- Sydney ----------
 const sydney = regionById('sydney');
 const beaches = spotsIn('sydney');
-const table = (title, over) => {
-  const out = Object.fromEntries(beaches.map((b) => [b.id, rateHour(b, { ...base, ...over })]));
-  console.log(`${title.padEnd(26)} ${beaches.map((b) => `${b.id} ${f(out[b.id].surf, 2)} ${out[b.id].wind.cls}`).join(', ')}`);
+const table = (title, over, list = beaches) => {
+  const out = Object.fromEntries(list.map((b) => [b.id, rateHour(b, { ...base, ...over })]));
+  console.log(`${title.padEnd(26)} ${list.map((b) => `${b.id} ${f(out[b.id].surf, 2)} ${out[b.id].wind.cls}`).join(', ')}`);
   return out;
 };
 console.log('\nSydney, 1.5 m at 9 s');
@@ -146,25 +146,53 @@ assert.equal(both.mainDir, 170);
 assert.equal(both.swellDirUsed, 60);
 for (const b of beaches) assert.ok(rateHour(b, { ...base, ...two }).surf <= 1.5, 'never above the total offshore height');
 
-if (process.argv.includes('--live')) {
+// ---------- La Union: a west-facing coast ----------
+assert.deepEqual(activeRegions().map((r) => r.id), ['sydney', 'baler', 'launion'], 'tab order');
+const lu = spotsIn('launion');
+console.log('\nLa Union, 1.5 m at 9 s');
+const nw = table('NW swell 315', { swellDir: 315, waveDir: 315, windSeaDir: 315 }, lu);
+const n = table('N swell 350', { swellDir: 350, waveDir: 350, windSeaDir: 350 }, lu);
+const sw = table('SW swell 240', { swellDir: 240, waveDir: 240, windSeaDir: 240 }, lu);
+const s180 = table('S swell 180', { swellDir: 180, waveDir: 180, windSeaDir: 180 }, lu);
+const e90 = table('E swell 90', { swellDir: 90, waveDir: 90, windSeaDir: 90 }, lu);
+const eWind = table('10 kn E wind', { windSpeed: 10, windDir: 90, windGust: 13 }, lu);
+const wWind = table('10 kn W wind', { windSpeed: 10, windDir: 270, windGust: 13 }, lu);
+assert.ok(nw.urbiztondo.surf > 1.3);
+assert.ok(n.monaliza.surf >= n.urbiztondo.surf && n.urbiztondo.surf > n.bacnotan.surf);
+for (const b of lu) {
+  assert.ok(nw[b.id].surf > 0.9 && sw[b.id].surf > 0.5, `${b.id} open to the west`);
+  assert.ok(s180[b.id].surf < 1.5 / 3, `${b.id} mostly sheltered from S`);
+  assert.equal(e90[b.id].surf, 0, `${b.id} E swell is over land`);
+  assert.equal(eWind[b.id].wind.cls, 'offshore', `${b.id} E wind`);
+  assert.equal(wWind[b.id].wind.cls, 'onshore', `${b.id} W wind`);
+}
+
+async function liveTable(region) {
+  const list = spotsIn(region.id);
+  const points = [...new Map(list.map(windPoint).map((p) => [`${p.lat},${p.lon}`, p])).values()];
   const [marine, weather] = await Promise.all([
-    get(marineUrl([sydney.marine], sydney.timezone)),
-    get(weatherUrl(beaches.map(windPoint), sydney.timezone)),
+    get(marineUrl([region.marine], region.timezone)),
+    get(weatherUrl(points, region.timezone)),
   ]);
   const now = Date.now();
-  const local = new Intl.DateTimeFormat('sv-SE', { timeZone: sydney.timezone, dateStyle: 'short', timeStyle: 'short' }).format(now);
-  console.log(`\nSydney live, local time ${local}`);
-  for (const [i, b] of beaches.entries()) {
-    const fc2 = buildForecast(b, marine, weather[i]);
-    const current = fc2.hours.find((h) => now >= h.ts && now < h.ts + 3600e3);
-    assert.equal(current.time.slice(0, 13).replace('T', ' '), local.slice(0, 13), 'current hour is Sydney time');
-    const today = fc2.hours.find((h) => h.date === current.date && h.daylight);
-    for (const h of [today, fc2.hours[referenceIndex(fc2, now)]]) {
+  const local = new Intl.DateTimeFormat('sv-SE', { timeZone: region.timezone, dateStyle: 'short', timeStyle: 'short' }).format(now);
+  console.log(`\n${region.name} live, local time ${local}`);
+  for (const b of list) {
+    const p = windPoint(b);
+    const live = buildForecast(b, marine, weather[points.findIndex((q) => q.lat === p.lat && q.lon === p.lon)]);
+    const current = live.hours.find((h) => now >= h.ts && now < h.ts + 3600e3);
+    assert.equal(current.time.slice(0, 13).replace('T', ' '), local.slice(0, 13), 'current hour is in the region\'s time');
+    const dates = [...new Set(live.hours.map((h) => h.date))];
+    const at0 = dates.indexOf(current.date);
+    for (const date of [dates[at0], dates[at0 + 1]]) {
+      const h = live.hours.find((x) => x.date === date && x.daylight);
       const r = h.raw;
-      console.log(`${b.id.padEnd(9)} ${h.time.slice(5)}  offshore ${f(r.waveHeight)} (${f(r.waveMin)}-${f(r.waveMax)}) ${f(r.wavePeriod)} s, ${f(r.swellHeight)}@${f(r.swellDir, 0)} + ${f(r.swell2Height)}@${f(r.swell2Dir, 0)} + wind ${f(r.windSeaHeight)}@${f(r.windSeaDir, 0)}  surf ${f(h.surf)}  wind ${f(r.windSpeed)} kn ${compass(r.windDir)}  ${h.stars}  ${verdict(fc2, h.i)}`);
+      console.log(`${b.id.padEnd(10)} ${h.time.slice(5)}  offshore ${f(r.waveHeight)} (${f(r.waveMin)}-${f(r.waveMax)}) ${f(r.wavePeriod)} s, ${f(r.swellHeight)}@${f(r.swellDir, 0)} + ${f(r.swell2Height)}@${f(r.swell2Dir, 0)} + wind ${f(r.windSeaHeight)}@${f(r.windSeaDir, 0)}  surf ${f(h.surf)}  wind ${f(r.windSpeed)} kn ${compass(r.windDir)}  ${h.stars}  ${verdict(live, h.i)}`);
       assert.ok(h.surf <= r.waveHeight * 1.31);
       assert.equal(Object.keys(h.models.waveHeight).length, 3);
     }
   }
 }
+if (process.argv.includes('--live')) for (const r of REGIONS.filter((x) => x.id !== 'baler')) await liveTable(r);
+
 console.log('\nAll checks passed');

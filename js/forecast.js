@@ -88,11 +88,12 @@ export function degreesOutside(spot, dir) {
  * 0..1: how much of the swell height from `dir` reaches the beach.
  * Inside the window it is the square root of the cosine (how height changes
  * as swell bends towards a beach). Outside, the value at the nearest edge
- * fades as the swell has to wrap further around the headland.
+ * fades as the swell has to wrap further around the headland. At a headland
+ * reef (catchesWrap) the seabed curves to meet the swell: half the angle counts.
  */
 export function exposure(spot, dir) {
   if (!isNum(dir)) return 0;
-  const direct = (d) => Math.sqrt(Math.max(0.02, Math.cos(angleDiff(d, spot.facingDeg) * RAD)));
+  const direct = (d) => Math.sqrt(Math.max(0.02, Math.cos(angleDiff(d, spot.facingDeg) * (spot.catchesWrap ? 0.5 : 1) * RAD)));
   const out = degreesOutside(spot, dir);
   if (out === 0) return direct(dir);
   if (out > TUNING.wrapLimit) return 0;

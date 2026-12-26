@@ -13,6 +13,8 @@
 // steepness    'mellow' | 'medium' | 'steep' (used by the board hint). Our judgement.
 // level        'beginner' | 'intermediate' | 'advanced', used by the board hint
 // shape        'open' | 'cove'               (only affects the map drawing)
+// catchesWrap  true for points and reefs on a headland, where the seabed curves
+//              round to meet the swell, so an angled swell loses less height
 // unverified   true when we could not confirm it as a surf spot: tagged in the
 //              app and sorted after the confirmed ones
 
@@ -29,7 +31,15 @@ export const RIDER = {
   },
 };
 
+// Tabs appear in this order. The first one opens until another has been picked.
 export const REGIONS = [
+  {
+    id: 'sydney',
+    name: 'Sydney',
+    timezone: 'Australia/Sydney',
+    // One point for all five beaches, so they are compared on the same swell.
+    marine: { lat: -33.9, lon: 151.35 },
+  },
   {
     id: 'baler',
     name: 'Baler',
@@ -38,11 +48,10 @@ export const REGIONS = [
     marine: { lat: 15.76, lon: 121.65 },
   },
   {
-    id: 'sydney',
-    name: 'Sydney',
-    timezone: 'Australia/Sydney',
-    // One point for all five beaches, so they are compared on the same swell.
-    marine: { lat: -33.9, lon: 151.35 },
+    id: 'launion',
+    name: 'La Union',
+    timezone: 'Asia/Manila',
+    marine: { lat: 16.66, lon: 120.2 },
   },
 ];
 
@@ -239,6 +248,98 @@ export const SPOTS = [
     tideCare: 0,
     shape: 'open',
     notes: 'Consistent beach break with peaks at both ends, intermediate, all tides. Watch for rips.',
+  },
+
+  // La Union positions, facing and windows are measured from the OpenStreetMap
+  // coastline in the same way as Sydney. Tide bands are our judgement.
+  {
+    // Confidence: high on position and facing.
+    id: 'urbiztondo',
+    region: 'launion',
+    name: 'Urbiztondo Beach',
+    lat: 16.6573,
+    lon: 120.3198,
+    facingDeg: 303,
+    swellWindow: [228, 2],
+    breakType: 'beach',
+    steepness: 'mellow',
+    level: 'beginner',
+    tide: [0, 1],
+    tideCare: 0,
+    shape: 'open',
+    notes: 'The main San Juan beach break: sandy, beginner friendly and busy, with surf schools along the sand. Best October to March on north swell, with some south-west swell July to September.',
+  },
+  {
+    // Confidence: high as a break, medium on the exact position of the reef.
+    id: 'monaliza',
+    region: 'launion',
+    name: 'Monaliza Point',
+    lat: 16.6614,
+    lon: 120.3218,
+    facingDeg: 305,
+    swellWindow: [228, 2],
+    breakType: 'point',
+    steepness: 'medium',
+    level: 'advanced',
+    tide: [0.4, 1],
+    tideCare: 0.6,
+    shape: 'open',
+    catchesWrap: true,
+    notes: 'Right-hander over reef just north of Urbiztondo, advanced. Best October to March on north swell. Shallow at low tide, submerged rocks, crowded.',
+  },
+  {
+    // Confidence: high as a break, low to medium on position (taken as the headland at Carlatan).
+    id: 'carille',
+    region: 'launion',
+    name: 'Carille (Jesus Point)',
+    lat: 16.6398,
+    lon: 120.307,
+    facingDeg: 265,
+    swellWindow: [238, 7],
+    breakType: 'point',
+    steepness: 'medium',
+    level: 'advanced',
+    tide: [0.4, 1],
+    tideCare: 0.5,
+    shape: 'open',
+    catchesWrap: true,
+    notes: 'Long right-hand point in San Fernando, south of Urbiztondo, advanced. Needs a bigger north swell. Sharp reef, and guides warn about water quality.',
+  },
+  {
+    // Confidence: medium. The surfed stretch is at Quirino, by the cement plant.
+    id: 'bacnotan',
+    region: 'launion',
+    name: 'Bacnotan (Quirino)',
+    lat: 16.7572,
+    lon: 120.3362,
+    facingDeg: 274,
+    swellWindow: [205, 335],
+    breakType: 'beach',
+    steepness: 'medium',
+    level: 'intermediate',
+    tide: [0, 1],
+    tideCare: 0,
+    shape: 'open',
+    notes: 'Quieter sandy beach break with longer rides, best October to April on north swell. Strong currents and no lifeguards.',
+  },
+  {
+    // Confidence: low. Two short guide entries that disagree on the season; position is the headland.
+    id: 'darigayos',
+    region: 'launion',
+    name: 'Darigayos (Luna)',
+    lat: 16.8233,
+    lon: 120.333,
+    facingDeg: 261,
+    swellWindow: [210, 355],
+    breakType: 'reef',
+    steepness: 'steep',
+    level: 'intermediate',
+    tide: [0.4, 1],
+    tideCare: 0.5,
+    shape: 'open',
+    catchesWrap: true,
+    unverified: true,
+    notes: 'Right-hander over reef, intermediate and up, often reached by boat. Guides disagree on whether north or south swell is best. Rocks and seaweed.',
   },
 ];
 
